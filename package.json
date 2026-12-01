@@ -18,7 +18,7 @@
         "lint": "eslint ."
     },
     "dependencies": {
-        "xpath-to-css": "^1.1.0"
+        "xpath-to-css": "^1.2.0"
     },
     "devDependencies": {
         "eslint": "^8.56.0",
@@ -45,5 +45,9 @@
         "template",
         "literal"
     ],
-    "main": "./src/index.js"
+    "main": "./src/index.js",
+    "types": "./src/index.d.ts",
+    "engines": {
+        "node": ">=20"
+    }
 }
