@@ -75,7 +75,7 @@ describe('DOM equivalence (Chrome)', () => {
             const { byXPath, byCss } = await page.evaluate(compareInPage, [xPath, naive]);
 
             expect(byCss).not.toEqual(byXPath);
-            expect(() => x([xPath])).toThrowError(/Invalid or unsupported XPath/);
+            expect(() => x([xPath])).toThrowError(/^Unsupported XPath: /);
         });
     });
 
@@ -90,8 +90,20 @@ describe('DOM equivalence (Chrome)', () => {
         });
 
         // When this fails, Chrome supports `[attr="value" s]` and `x` can
-        // emit it instead of throwing for case-insensitive attributes.
+        // emit it instead of throwing for case-insensitive attributes
+        // (Firefox and Safari already support it).
         expect(isValid).toBe(false);
+    });
+
+    it('matches an <a> inside SVG in CSS but not in XPath', async () => {
+        // A difference documented in the README: names shared by HTML and
+        // SVG (`a`, `script`, `style`, `title`) cannot be rejected without
+        // breaking common expressions. `*` is not affected, it matches
+        // elements in every namespace in XPath too.
+        const { byXPath, byCss } = await page.evaluate(compareInPage, ['//figure//a', x`//figure//a`]);
+
+        expect(byXPath).toEqual([]);
+        expect(byCss.length).toBe(1);
     });
 
     it('treats a form feed as a class separator in CSS but not in normalize-space', async () => {

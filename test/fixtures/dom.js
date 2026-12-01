@@ -6,7 +6,8 @@
 // class lists in a different order or separated by a tab or a newline, ids
 // with dots, mixed element types under one parent, attribute values that
 // differ only in case (CSS compares `type`, `lang`, etc. case-insensitively
-// in HTML documents), etc.
+// in HTML documents), SVG and MathML elements (an unprefixed name in XPath
+// matches only HTML elements), etc.
 const FIXTURE = `<!DOCTYPE html>
 <html>
 <body>
@@ -56,6 +57,11 @@ c">newline</p>
         <input type="TEXT" name="Q">
         <input type="checkbox" name="c">
     </form>
+    <figure id="chart">
+        <svg viewBox="0 0 10 10"><rect width="5" height="5"></rect><a href="/svg-link"><text>label</text></a></svg>
+        <math><mi>x</mi></math>
+        <figcaption>chart</figcaption>
+    </figure>
 </body>
 </html>`;
 
@@ -91,6 +97,7 @@ const EQUIVALENT = [
     '//ul/*[last()]',
     '//ul/*[1]',
     '//ul//*',
+    '//figure//*',
     '//ul/*',
     '//li',
     '//article/h1 | //ul/li[1]',
@@ -108,7 +115,10 @@ const REJECTED = [
     ['//section[@lang="en"]', 'section[lang="en"]'],
     ['//form[@method="post"]', 'form[method="post"]'],
     ['//a[@target="_blank"]', 'a[target="_blank"]'],
-    ['//input[contains(@type, "text")]', 'input[type*="text"]']
+    ['//input[contains(@type, "text")]', 'input[type*="text"]'],
+    ['//figure/svg', 'figure > svg'],
+    ['//svg/rect', 'svg > rect'],
+    ['//math/mi', 'math > mi']
 ];
 
 module.exports = { FIXTURE, EQUIVALENT, REJECTED };

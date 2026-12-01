@@ -8,7 +8,8 @@
 
 // In HTML documents CSS compares the values of these attributes ASCII
 // case-insensitively, XPath always exactly. The `s` flag
-// (`[type="text" s]`) would fix it, but Chrome does not support it.
+// (`[type="text" s]`) would fix it and works in Firefox and Safari, but
+// Chrome rejects it as an invalid selector (checked in test/browser).
 // https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors
 const CASE_INSENSITIVE_ATTRIBUTES = new Set([
     'accept', 'accept-charset', 'align', 'alink', 'axis', 'bgcolor', 'charset',
@@ -20,6 +21,33 @@ const CASE_INSENSITIVE_ATTRIBUTES = new Set([
     'type', 'valign', 'valuetype', 'vlink'
 ]);
 const LETTER = /[a-z]/i;
+
+// In an HTML document an unprefixed name test in XPath matches only
+// elements in the HTML namespace, so //svg and //rect find nothing, while
+// the CSS type selectors find them. Names shared with HTML (`a`, `script`,
+// `style`, `title`) are converted and documented as a difference.
+// Compared in lower case: `//clippath` finds nothing in XPath either.
+const FOREIGN_ELEMENTS = new Set([
+    // SVG 2, filter effects and animations
+    'svg', 'g', 'defs', 'desc', 'metadata', 'symbol', 'use', 'switch',
+    'path', 'rect', 'circle', 'ellipse', 'line', 'polyline', 'polygon',
+    'text', 'tspan', 'textpath', 'image', 'foreignobject', 'marker',
+    'pattern', 'clippath', 'mask', 'lineargradient', 'radialgradient',
+    'stop', 'filter', 'view', 'animate', 'animatemotion',
+    'animatetransform', 'set', 'mpath', 'feblend', 'fecolormatrix',
+    'fecomponenttransfer', 'fecomposite', 'feconvolvematrix',
+    'fediffuselighting', 'fedisplacementmap', 'fedistantlight',
+    'fedropshadow', 'feflood', 'fefunca', 'fefuncb', 'fefuncg', 'fefuncr',
+    'fegaussianblur', 'feimage', 'femerge', 'femergenode', 'femorphology',
+    'feoffset', 'fepointlight', 'fespecularlighting', 'fespotlight',
+    'fetile', 'feturbulence',
+    // MathML Core
+    'math', 'maction', 'annotation', 'annotation-xml', 'menclose',
+    'merror', 'mfrac', 'mi', 'mmultiscripts', 'mn', 'mo', 'mover',
+    'mpadded', 'mphantom', 'mprescripts', 'mroot', 'mrow', 'ms', 'mspace',
+    'msqrt', 'mstyle', 'msub', 'msubsup', 'msup', 'mtable', 'mtd', 'mtext',
+    'mtr', 'munder', 'munderover', 'none', 'semantics'
+]);
 
 const NAME = '[a-zA-Z_][-\\w]*';
 const VALUE = '\\s*[\\w/:][-/\\w\\s,:;.]*';
@@ -43,9 +71,16 @@ const NTH = '\\[\\s*(?<nth>\\d+|last\\(\\s*\\))\\s*\\]';
 const STEP = `(?<axis>//|/(?:following-sibling::)?)(?<tag>${NAME}|\\*)(?<predicate>${PREDICATE})?(?:${NTH})?`;
 const ID_STEP = `id\\(${quoted('id')}\\)`;
 
-function reject(xPath, fragment, reason) {
+// A part the grammar below does not recognize may be a syntax error or a
+// valid XPath construct, hence "Invalid or unsupported".
+function reject(xPath, fragment) {
+    throw new Error(`Invalid or unsupported XPath: ${xPath} (no CSS equivalent for "${fragment}")`);
+}
+
+// A recognized, valid XPath step that has no exact CSS equivalent.
+function rejectValid(xPath, fragment, reason) {
     const details = reason ? `: ${reason}` : '';
-    throw new Error(`Invalid or unsupported XPath: ${xPath} (no CSS equivalent for "${fragment}"${details})`);
+    throw new Error(`Unsupported XPath: ${xPath} (no CSS equivalent for "${fragment}"${details})`);
 }
 
 function cssString(value) {
@@ -75,15 +110,18 @@ function classToCss(groups) {
     return IDENTIFIER.test(token) ? `.${token}` : `[class~=${cssString(token)}]`;
 }
 
-function checkCaseSensitivity(xPath, groups, name, value) {
+function checkCaseSensitivity(xPath, groups, name, naive) {
+    const value = groups.eqD || groups.eqS || groups.inD || groups.inS;
     const isCaseInsensitive = CASE_INSENSITIVE_ATTRIBUTES
         .has(name.toLowerCase());
 
     if (isCaseInsensitive && LETTER.test(value)) {
-        reject(
+        rejectValid(
             xPath,
             groups.predicate,
             `in HTML documents CSS compares the value of "${name}" case-insensitively`
+            + ' and Chrome does not support the case-sensitive "s" flag;'
+            + ` if the case does not matter, use the CSS selector ${naive} directly`
         );
     }
 }
@@ -95,16 +133,16 @@ function predicateToCss(xPath, groups) {
 
     if (groups.eqName) {
         const value = groups.eqD || groups.eqS;
-        checkCaseSensitivity(xPath, groups, groups.eqName, value);
-        return groups.eqName === 'id'
-            ? idSelector(value)
-            : `[${groups.eqName}=${cssString(value)}]`;
+        const css = `[${groups.eqName}=${cssString(value)}]`;
+        checkCaseSensitivity(xPath, groups, groups.eqName, css);
+        return groups.eqName === 'id' ? idSelector(value) : css;
     }
 
     if (groups.inName) {
         const value = groups.inD || groups.inS;
-        checkCaseSensitivity(xPath, groups, groups.inName, value);
-        return `[${groups.inName}*=${cssString(value)}]`;
+        const css = `[${groups.inName}*=${cssString(value)}]`;
+        checkCaseSensitivity(xPath, groups, groups.inName, css);
+        return css;
     }
 
     return '';
@@ -155,7 +193,7 @@ function siblingStepToCss(xPath, match, simple) {
     }
 
     const [text] = match;
-    return reject(xPath, text);
+    return rejectValid(xPath, text);
 }
 
 function firstStepToCss(xPath, match, simple) {
@@ -163,7 +201,7 @@ function firstStepToCss(xPath, match, simple) {
 
     if (isSiblingAxis(axis)) {
         const [text] = match;
-        reject(xPath, text);
+        rejectValid(xPath, text);
     }
 
     // `/div` is the root element only, `//div` any `div`.
@@ -174,16 +212,32 @@ function firstStepToCss(xPath, match, simple) {
     return simple;
 }
 
+function checkForeignElement(xPath, match) {
+    const { axis, tag } = match.groups;
+
+    if (FOREIGN_ELEMENTS.has(tag.toLowerCase())) {
+        rejectValid(
+            xPath,
+            axis + tag,
+            `"${tag}" is an SVG or MathML element;`
+            + ' in an HTML document XPath matches only HTML elements by name,'
+            + ' while CSS also matches SVG and MathML elements, so use the CSS selector directly'
+        );
+    }
+}
+
 function simpleSelector(xPath, match) {
     const groups = match.groups;
     const isAnyElement = groups.tag === '*';
+
+    checkForeignElement(xPath, match);
 
     // In XPath the position is counted after the predicate filters the
     // nodes, in CSS before it (`li.a:nth-of-type(2)` is not the second
     // `li.a`).
     if (groups.nth && hasPredicate(groups)) {
         const [text] = match;
-        reject(xPath, text);
+        rejectValid(xPath, text);
     }
 
     const tag = isAnyElement ? '' : groups.tag;
@@ -211,7 +265,7 @@ function idStepToCss(xPath, match) {
 
     // `id("a b")` selects both ids.
     if ((/\s/).test(value)) {
-        reject(xPath, text);
+        rejectValid(xPath, text);
     }
 
     return idSelector(value);
@@ -280,7 +334,8 @@ function assemble(strings, values) {
  * @param {TemplateStringsArray|Array<string>|string} strings
  * @param {...*} values
  * @return {string} - String which is a Selector (ex. in CSS, or jQuery)
- * @throws {Error} When the XPath has no CSS equivalent
+ * @throws {Error} When the XPath has no CSS equivalent ("Unsupported XPath")
+ *     or a part of it is not recognized ("Invalid or unsupported XPath")
  */
 function x(strings, ...values) {
     return convert(assemble(strings, values));

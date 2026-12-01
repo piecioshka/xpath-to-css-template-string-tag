@@ -47,7 +47,7 @@ describe('DOM equivalence (jsdom)', () => {
     REJECTED.forEach(([xPath]) => {
         it(`throws a readable error for ${xPath}`, () => {
             expect(() => x([xPath]))
-                .toThrowError(/Invalid or unsupported XPath/);
+                .toThrowError(/^Unsupported XPath: /);
         });
     });
 });

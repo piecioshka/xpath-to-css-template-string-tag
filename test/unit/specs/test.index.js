@@ -118,12 +118,23 @@ describe('Case-insensitive attributes', () => {
         });
     });
 
-    it('names the attribute in the error message', () => {
+    it('names the attribute and a workaround in the error message', () => {
         expect(() => x`//input[@type="text"]`).toThrowError(
-            'Invalid or unsupported XPath: //input[@type="text"] '
+            'Unsupported XPath: //input[@type="text"] '
             + '(no CSS equivalent for "[@type="text"]": '
-            + 'in HTML documents CSS compares the value of "type" case-insensitively)'
+            + 'in HTML documents CSS compares the value of "type" case-insensitively '
+            + 'and Chrome does not support the case-sensitive "s" flag; '
+            + 'if the case does not matter, use the CSS selector [type="text"] directly)'
         );
+    });
+
+    it('suggests the substring selector for contains()', () => {
+        expect(() => x`//input[contains(@type, "text")]`)
+            .toThrowError(/use the CSS selector \[type\*="text"\] directly/);
+    });
+
+    it('does not call valid XPath invalid', () => {
+        expect(() => x`//input[@type="text"]`).not.toThrowError(/Invalid/);
     });
 
     it('converts values without letters', () => {
@@ -151,6 +162,50 @@ describe('Positions and wildcards', () => {
     it('anchors an absolute path at the root element', () => {
         expect(x`/html/body`).toEqual('html > body');
         expect(x`/*`).toEqual(':root');
+    });
+});
+
+describe('SVG and MathML elements', () => {
+    // In an HTML document an unprefixed name in XPath matches only elements
+    // in the HTML namespace, while a CSS type selector also matches SVG
+    // and MathML elements: //svg finds nothing, svg finds the <svg>.
+    const foreign = [
+        '//svg',
+        '//svg/rect',
+        '//div//path',
+        '//g[@id="a"]',
+        '//textPath',
+        '//clippath',
+        '//linearGradient',
+        '//feGaussianBlur',
+        '//math',
+        '//math/mi',
+        '//mfrac',
+        '//annotation-xml',
+        '//div/following-sibling::svg',
+        'id("main")/svg'
+    ];
+
+    foreign.forEach((xPath) => {
+        it(`throws for ${xPath}`, () => {
+            expect(() => x([xPath])).toThrowError(/Unsupported XPath: .*SVG or MathML element/);
+        });
+    });
+
+    it('names the element in the error message', () => {
+        expect(() => x`//div/svg`).toThrowError(
+            'Unsupported XPath: //div/svg '
+            + '(no CSS equivalent for "/svg": "svg" is an SVG or MathML element; '
+            + 'in an HTML document XPath matches only HTML elements by name, '
+            + 'while CSS also matches SVG and MathML elements, so use the CSS selector directly)'
+        );
+    });
+
+    it('converts names shared with HTML', () => {
+        expect(x`//a`).toEqual('a');
+        expect(x`//title`).toEqual('title');
+        expect(x`//div[@class="svg"]`).toEqual('div[class="svg"]');
+        expect(x`//svg-icon`).toEqual('svg-icon');
     });
 });
 
@@ -191,13 +246,22 @@ describe('Unsupported XPath', () => {
     unsupported.forEach((xPath) => {
         it(`throws a readable error for ${xPath}`, () => {
             expect(() => x([xPath]))
-                .toThrowError(/Invalid or unsupported XPath/);
+                .toThrowError(/^(Invalid or u|U)nsupported XPath: /);
         });
     });
 
     it('names the expression in the error message', () => {
         expect(() => x`//div/..`)
             .toThrowError('Invalid or unsupported XPath: //div/.. (no CSS equivalent for "/..")');
+    });
+
+    it('does not call recognized but unsupported XPath invalid', () => {
+        expect(() => x`//h1/following-sibling::p[1]`).toThrowError(
+            'Unsupported XPath: //h1/following-sibling::p[1] '
+            + '(no CSS equivalent for "/following-sibling::p[1]")'
+        );
+        expect(() => x`//li[@class="a"][2]`).toThrowError(/^Unsupported XPath: /);
+        expect(() => x`id("a b")`).toThrowError(/^Unsupported XPath: /);
     });
 
     it('throws for an interpolated value that breaks the expression', () => {
