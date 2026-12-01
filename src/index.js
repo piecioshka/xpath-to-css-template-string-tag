@@ -6,6 +6,21 @@
 // selectors for ids like `a.b` or `1a`. Each step below is either converted
 // to a CSS selector that matches exactly the same elements or rejected.
 
+// In HTML documents CSS compares the values of these attributes ASCII
+// case-insensitively, XPath always exactly. The `s` flag
+// (`[type="text" s]`) would fix it, but Chrome does not support it.
+// https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors
+const CASE_INSENSITIVE_ATTRIBUTES = new Set([
+    'accept', 'accept-charset', 'align', 'alink', 'axis', 'bgcolor', 'charset',
+    'checked', 'clear', 'codetype', 'color', 'compact', 'declare', 'defer',
+    'dir', 'direction', 'disabled', 'enctype', 'face', 'frame', 'hreflang',
+    'http-equiv', 'lang', 'language', 'link', 'media', 'method', 'multiple',
+    'nohref', 'noresize', 'noshade', 'nowrap', 'readonly', 'rel', 'rev',
+    'rules', 'scope', 'scrolling', 'selected', 'shape', 'target', 'text',
+    'type', 'valign', 'valuetype', 'vlink'
+]);
+const LETTER = /[a-z]/i;
+
 const NAME = '[a-zA-Z_][-\\w]*';
 const VALUE = '\\s*[\\w/:][-/\\w\\s,:;.]*';
 const CLASS_TOKEN = '[a-zA-Z0-9_-]+';
@@ -15,17 +30,22 @@ function quoted(group) {
     return `(?:"(?<${group}D>${VALUE})"|'(?<${group}S>${VALUE})')`;
 }
 
-const CLASS_IDIOM = 'contains\\s*\\(\\s*concat\\(["\']\\s+["\']\\s*,\\s*@class\\s*,\\s*["\']\\s+["\']\\)'
-    + `\\s*,\\s*["']\\s+(?<token>${CLASS_TOKEN})\\s+["']\\)`;
+// `contains(concat(" ", @class, " "), " c ")`, optionally with
+// `normalize-space(@class)`. The padding has to be exactly one space.
+const SPACE = '(?:" "|\' \')';
+const CLASS_IDIOM = `contains\\s*\\(\\s*concat\\(\\s*${SPACE}\\s*,\\s*`
+    + '(?:(?<normalized>normalize-space\\(\\s*@class\\s*\\))|@class)'
+    + `\\s*,\\s*${SPACE}\\s*\\)\\s*,\\s*(?:" (?<tokenD>${CLASS_TOKEN}) "|' (?<tokenS>${CLASS_TOKEN}) ')\\s*\\)`;
 const EQUALS = `@(?<eqName>${NAME})=${quoted('eq')}`;
 const CONTAINS = `contains\\(@(?<inName>${NAME}),\\s*${quoted('in')}\\)`;
 const PREDICATE = `\\[(?:${CLASS_IDIOM}|${EQUALS}|${CONTAINS})\\]`;
 const NTH = '\\[\\s*(?<nth>\\d+|last\\(\\s*\\))\\s*\\]';
-const STEP = `(?<axis>//|/(?:following-sibling::)?)(?<tag>${NAME}|\\*)(?:${PREDICATE})?(?:${NTH})?`;
+const STEP = `(?<axis>//|/(?:following-sibling::)?)(?<tag>${NAME}|\\*)(?<predicate>${PREDICATE})?(?:${NTH})?`;
 const ID_STEP = `id\\(${quoted('id')}\\)`;
 
-function reject(xPath, fragment) {
-    throw new Error(`Invalid or unsupported XPath: ${xPath} (no CSS equivalent for "${fragment}")`);
+function reject(xPath, fragment, reason) {
+    const details = reason ? `: ${reason}` : '';
+    throw new Error(`Invalid or unsupported XPath: ${xPath} (no CSS equivalent for "${fragment}"${details})`);
 }
 
 function cssString(value) {
@@ -36,21 +56,55 @@ function idSelector(value) {
     return IDENTIFIER.test(value) ? `#${value}` : `[id=${cssString(value)}]`;
 }
 
-function predicateToCss(groups) {
-    if (groups.token) {
-        const token = groups.token;
-        return IDENTIFIER.test(token) ? `.${token}` : `[class~=${cssString(token)}]`;
+// `.c` splits the class attribute on any ASCII whitespace, like
+// `normalize-space()`. Without it XPath splits only on spaces, so the
+// token has to be the whole value, or be followed or preceded by a space.
+function classToCss(groups) {
+    const token = groups.tokenD || groups.tokenS;
+
+    if (!groups.normalized) {
+        const variants = [
+            `[class=${cssString(token)}]`,
+            `[class^=${cssString(`${token} `)}]`,
+            `[class$=${cssString(` ${token}`)}]`,
+            `[class*=${cssString(` ${token} `)}]`
+        ];
+        return `:is(${variants.join(', ')})`;
+    }
+
+    return IDENTIFIER.test(token) ? `.${token}` : `[class~=${cssString(token)}]`;
+}
+
+function checkCaseSensitivity(xPath, groups, name, value) {
+    const isCaseInsensitive = CASE_INSENSITIVE_ATTRIBUTES
+        .has(name.toLowerCase());
+
+    if (isCaseInsensitive && LETTER.test(value)) {
+        reject(
+            xPath,
+            groups.predicate,
+            `in HTML documents CSS compares the value of "${name}" case-insensitively`
+        );
+    }
+}
+
+function predicateToCss(xPath, groups) {
+    if (groups.tokenD || groups.tokenS) {
+        return classToCss(groups);
     }
 
     if (groups.eqName) {
         const value = groups.eqD || groups.eqS;
+        checkCaseSensitivity(xPath, groups, groups.eqName, value);
         return groups.eqName === 'id'
             ? idSelector(value)
             : `[${groups.eqName}=${cssString(value)}]`;
     }
 
     if (groups.inName) {
-        return `[${groups.inName}*=${cssString(groups.inD || groups.inS)}]`;
+        const value = groups.inD || groups.inS;
+        checkCaseSensitivity(xPath, groups, groups.inName, value);
+        return `[${groups.inName}*=${cssString(value)}]`;
     }
 
     return '';
@@ -81,7 +135,7 @@ function isSiblingAxis(axis) {
 }
 
 function hasPredicate(groups) {
-    return Boolean(groups.token || groups.eqName || groups.inName);
+    return Boolean(groups.predicate);
 }
 
 // `following-sibling::*[1]` is the next sibling (`+ *`); every other
@@ -133,7 +187,7 @@ function simpleSelector(xPath, match) {
     }
 
     const tag = isAnyElement ? '' : groups.tag;
-    return (tag + predicateToCss(groups) + nthToCss(groups.nth, isAnyElement)) || '*';
+    return (tag + predicateToCss(xPath, groups) + nthToCss(groups.nth, isAnyElement)) || '*';
 }
 
 function stepToCss(xPath, match, isFirst) {

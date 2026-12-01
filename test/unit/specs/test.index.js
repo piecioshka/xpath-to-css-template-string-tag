@@ -71,9 +71,20 @@ describe('Exact attribute values', () => {
         expect(x`//div[@class="a b"]`).toEqual('div[class="a b"]');
     });
 
-    it('keeps .class for the class token idiom', () => {
-        expect(x`//div[contains(concat(" ", @class, " "), " a ")]`)
+    it('uses .class for the class token idiom with normalize-space', () => {
+        expect(x`//div[contains(concat(" ", normalize-space(@class), " "), " a ")]`)
             .toEqual('div.a');
+        expect(x`//*[contains(concat(' ', normalize-space(@class), ' '), ' a-1 ')]`)
+            .toEqual('.a-1');
+        expect(x`//div[contains(concat(" ", normalize-space(@class), " "), " 1a ")]`)
+            .toEqual('div[class~="1a"]');
+    });
+
+    it('splits classes only on spaces for the idiom without normalize-space', () => {
+        expect(x`//div[contains(concat(" ", @class, " "), " a ")]`)
+            .toEqual('div:is([class="a"], [class^="a "], [class$=" a"], [class*=" a "])');
+        expect(x`//*[contains(concat(" ", @class, " "), " a ")]`)
+            .toEqual(':is([class="a"], [class^="a "], [class$=" a"], [class*=" a "])');
     });
 
     it('uses an attribute selector for ids that are not identifiers', () => {
@@ -84,6 +95,45 @@ describe('Exact attribute values', () => {
 
     it('quotes values with spaces once', () => {
         expect(x`//a[@title="a b"]`).toEqual('a[title="a b"]');
+    });
+});
+
+describe('Case-insensitive attributes', () => {
+    // https://html.spec.whatwg.org/multipage/semantics-other.html#case-sensitivity-of-selectors
+    const caseInsensitive = [
+        '//input[@type="text"]',
+        '//input[@TYPE="text"]',
+        '//section[@lang="en"]',
+        '//div[@dir="rtl"]',
+        '//form[@method="post"]',
+        '//a[@target="_blank"]',
+        '//a[@rel="noopener"]',
+        '//meta[@http-equiv="refresh"]',
+        '//input[contains(@type, "text")]'
+    ];
+
+    caseInsensitive.forEach((xPath) => {
+        it(`throws for ${xPath}`, () => {
+            expect(() => x([xPath])).toThrowError(/compares the value .* case-insensitively/);
+        });
+    });
+
+    it('names the attribute in the error message', () => {
+        expect(() => x`//input[@type="text"]`).toThrowError(
+            'Invalid or unsupported XPath: //input[@type="text"] '
+            + '(no CSS equivalent for "[@type="text"]": '
+            + 'in HTML documents CSS compares the value of "type" case-insensitively)'
+        );
+    });
+
+    it('converts values without letters', () => {
+        expect(x`//input[@type="1"]`).toEqual('input[type="1"]');
+        expect(x`//td[@align="1-2"]`).toEqual('td[align="1-2"]');
+    });
+
+    it('converts other attributes as before', () => {
+        expect(x`//input[@name="Text"]`).toEqual('input[name="Text"]');
+        expect(x`//a[@data-type="text"]`).toEqual('a[data-type="text"]');
     });
 });
 
@@ -133,7 +183,9 @@ describe('Unsupported XPath', () => {
         '//div[@xml:lang="en"]',
         'div/span',
         'id("a b")',
-        'id(main)'
+        'id(main)',
+        '//div[contains(concat("  ", @class, "  "), "  a  ")]',
+        '//div[contains(concat(" ", @class, " "), "a")]'
     ];
 
     unsupported.forEach((xPath) => {
