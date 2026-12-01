@@ -2,7 +2,7 @@
 
 Versions 1.1.0, 1.2.0 and 1.3.0 changed results and started throwing for XPath that used to return a selector, although they were released as minor versions. 2.0.0 marks these changes as breaking. If you upgrade from 1.0.x, read every section below.
 
-## 2.0.0 (unreleased)
+## 2.0.0 (2026-12-02)
 
 ### Breaking changes
 
