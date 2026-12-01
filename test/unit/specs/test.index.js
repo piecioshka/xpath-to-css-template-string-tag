@@ -12,7 +12,7 @@ describe('General', () => {
     });
 
     it('keeps the result for templates without interpolation', () => {
-        expect(x`//div[@class="foo"]`).toEqual('div.foo');
+        expect(x`//div[@class="foo"]`).toEqual('div[class="foo"]');
         expect(x`//ul/li[2]`).toEqual('ul > li:nth-of-type(2)');
         expect(x`//*[@id="x"]//li[3]`).toEqual('#x li:nth-of-type(3)');
         expect(x`//div | //span`).toEqual('div, span');
@@ -30,7 +30,7 @@ describe('Interpolation', () => {
 
     it('inserts a value as a tag name', () => {
         const tag = 'span';
-        expect(x`//${tag}[@class="a"]`).toEqual('span.a');
+        expect(x`//${tag}[@class="a"]`).toEqual('span[class="a"]');
     });
 
     it('inserts several values', () => {
@@ -53,6 +53,57 @@ describe('Interpolation', () => {
     });
 });
 
+describe('Sibling axis', () => {
+    it('matches every following sibling with ~', () => {
+        expect(x`//h1/following-sibling::p`).toEqual('h1 ~ p');
+        expect(x`//h1/following-sibling::*`).toEqual('h1 ~ *');
+        expect(x`//h1/following-sibling::p[last()]`)
+            .toEqual('h1 ~ p:last-of-type');
+    });
+
+    it('matches only the next sibling with + for *[1]', () => {
+        expect(x`//h1/following-sibling::*[1]`).toEqual('h1 + *');
+    });
+});
+
+describe('Exact attribute values', () => {
+    it('compares the whole class attribute', () => {
+        expect(x`//div[@class="a b"]`).toEqual('div[class="a b"]');
+    });
+
+    it('keeps .class for the class token idiom', () => {
+        expect(x`//div[contains(concat(" ", @class, " "), " a ")]`)
+            .toEqual('div.a');
+    });
+
+    it('uses an attribute selector for ids that are not identifiers', () => {
+        expect(x`//div[@id="a.b"]`).toEqual('div[id="a.b"]');
+        expect(x`//div[@id="1a"]`).toEqual('div[id="1a"]');
+        expect(x`//div[@id="a b"]`).toEqual('div[id="a b"]');
+    });
+
+    it('quotes values with spaces once', () => {
+        expect(x`//a[@title="a b"]`).toEqual('a[title="a b"]');
+    });
+});
+
+describe('Positions and wildcards', () => {
+    it('counts all children for *', () => {
+        expect(x`//ul/*[2]`).toEqual('ul > :nth-child(2)');
+        expect(x`//ul/*[last()]`).toEqual('ul > :last-child');
+    });
+
+    it('supports * after the first step', () => {
+        expect(x`//div//*`).toEqual('div *');
+        expect(x`//div/*`).toEqual('div > *');
+    });
+
+    it('anchors an absolute path at the root element', () => {
+        expect(x`/html/body`).toEqual('html > body');
+        expect(x`/*`).toEqual(':root');
+    });
+});
+
 describe('Plain string', () => {
     it('accepts a regular string argument', () => {
         expect(x('//div[@id="foo"]')).toEqual('div#foo');
@@ -71,7 +122,18 @@ describe('Unsupported XPath', () => {
         '//div[@data-x>3]',
         '//div[ @id = "a" ]',
         '//div[@id="foo"]junk',
-        '//div[@id="a"]//*'
+        '//h1/following-sibling::p[1]',
+        '//h1/following-sibling::p[2]',
+        '//h1/following-sibling::*[2]',
+        '//h1//following-sibling::p',
+        '//following-sibling::p',
+        '//li[@class="a"][2]',
+        '//li[@class="a"][last()]',
+        '//svg:rect',
+        '//div[@xml:lang="en"]',
+        'div/span',
+        'id("a b")',
+        'id(main)'
     ];
 
     unsupported.forEach((xPath) => {

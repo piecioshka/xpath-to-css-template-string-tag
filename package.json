@@ -17,13 +17,11 @@
         "count": "find . -name '*.js' -not -path './node_modules/*' | xargs wc -l | sort -r",
         "lint": "eslint ."
     },
-    "dependencies": {
-        "xpath-to-css": "^1.2.0"
-    },
     "devDependencies": {
         "eslint": "^8.56.0",
         "eslint-config-piecioshka": "^2.3.0",
         "jasmine": "^5.1.0",
+        "jsdom": "^29.1.1",
         "nyc": "^15.1.0"
     },
     "repository": {
