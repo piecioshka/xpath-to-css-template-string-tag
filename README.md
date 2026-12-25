@@ -7,7 +7,7 @@
 [![license](https://img.shields.io/npm/l/xpath-to-css-template-string-tag.svg)](https://piecioshka.mit-license.org)
 [![github-ci](https://github.com/piecioshka/xpath-to-css-template-string-tag/actions/workflows/ci.yml/badge.svg)](https://github.com/piecioshka/xpath-to-css-template-string-tag/actions/workflows/ci.yml)
 
-🔨 Convert XPath to Selector as [Tagged template literal](https://exploringjs.com/es6/ch_template-literals.html#_tagged-template-literals)
+🔨 Convert XPath to Selector as [Tagged template literal](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Template_literals#tagged_templates)
 
 ## Usage
 
